@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Avian Migration & Hunting Forecast Analyst</title>
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#22c55e">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bird Forecast">
+    <meta name="description" content="Palaearctic-African Migration Intelligence System for hunting forecasts">
+    <meta name="mobile-web-app-capable" content="yes">
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%230a1628' width='100' height='100' rx='20'/><text x='50' y='65' font-size='50' text-anchor='middle'>🦅</text></svg>">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Orbitron:wght@400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background: linear-gradient(135deg, #0a1628 0%, #1a2d4a 50%, #0d1f35 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .orbitron { font-family: 'Orbitron', sans-serif; }
+        
+        .glow-green { text-shadow: 0 0 20px rgba(34, 197, 94, 0.5); }
+        .glow-amber { text-shadow: 0 0 20px rgba(251, 191, 36, 0.5); }
+        .glow-red { text-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+        
+        .score-ring {
+            background: conic-gradient(from 0deg, var(--ring-color) var(--score-percent), rgba(255,255,255,0.1) var(--score-percent));
+        }
+        
+        .pulse-border {
+            animation: pulseBorder 2s ease-in-out infinite;
+        }
+        
+        @keyframes pulseBorder {
+            0%, 100% { border-color: rgba(34, 197, 94, 0.3); }
+            50% { border-color: rgba(34, 197, 94, 0.8); }
+        }
+        
+        .weather-icon { font-size: 2rem; }
+        
+        #map { height: 300px; border-radius: 0.75rem; }
+        
+        .tab-active {
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+            color: white;
+        }
+        
+        .species-card:hover { transform: translateY(-2px); }
+        
+        .loading-spinner {
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #22c55e;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .wind-arrow {
+            transition: transform 0.5s ease;
+        }
+    </style>
+</head>
+<body class="text-white p-4 md:p-6">
+    <div class="max-w-7xl mx-auto">
+        <!-- Install Banner -->
+        <div id="installBanner" class="hidden fixed top-0 left-0 right-0 bg-gradient-to-r from-green-600 to-emerald-500 p-3 z-50 shadow-lg">
+            <div class="max-w-7xl mx-auto flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">🦅</span>
+                    <div>
+                        <p class="font-semibold">Install Bird Forecast App</p>
+                        <p class="text-xs text-green-100">Add to home screen for offline access</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="installPWA()" class="bg-white text-green-700 px-4 py-2 rounded-lg font-semibold text-sm hover:bg-green-100">
+                        Install
+                    </button>
+                    <button onclick="dismissInstall()" class="text-white/70 hover:text-white px-2">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <div class="flex items-center justify-center gap-3 mb-2">
+                <i class="fas fa-dove text-4xl text-green-400"></i>
+                <h1 class="orbitron text-3xl md:text-4xl font-bold bg-gradient-to-r from-green-400 to-emerald-300 bg-clip-text text-transparent">
+                    AVIAN MIGRATION ANALYST
+                </h1>
+            </div>
+            <p class="text-gray-400 text-lg">Palaearctic-African Migration Intelligence System</p>
+            <button id="installBtn" onclick="installPWA()" class="hidden mt-3 bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-500 hover:to-emerald-400 px-6 py-2 rounded-full text-sm font-semibold">
+                <i class="fas fa-download mr-2"></i>Install App
+            </button>
+        </header>
+
+        <!-- Main Dashboard -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Column: Location & Controls -->
+            <div class="space-y-6">
+                <!-- Location Card -->
+                <div class="glass-card rounded-xl p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-semibold flex items-center gap-2">
+                            <i class="fas fa-map-marker-alt text-green-400"></i>
+                            Hunting Ground
+                        </h2>
+                        <button onclick="detectLocation()" class="bg-green-600 hover:bg-green-500 px-3 py-1 rounded-lg text-sm flex items-center gap-2">
+                            <i class="fas fa-crosshairs"></i> GPS
+                        </button>
+                    </div>
+                    <div id="map" class="mb-4"></div>
+                    <div class="space-y-3">
+                        <div class="flex gap-2">
+                            <input type="text" id="locationName" placeholder="Location name..." 
+                                class="flex-1 bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-green-400">
+                            <button onclick="saveCurrentLocation()" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-lg text-sm">
+                                <i class="fas fa-save"></i>
+                            </button>
+                        </div>
+                        <div class="text-sm text-gray-400">
+                            <span id="currentCoords">Lat: --, Lng: --</span>
+                        </div>
+                        <div id="savedLocations" class="flex flex-wrap gap-2 mt-2"></div>
+                    </div>
+                </div>
+
+                <!-- Target Species -->
+                <div class="glass-card rounded-xl p-5">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-feather text-amber-400"></i>
+                        Target Species
+                    </h2>
+                    <div class="space-y-2">
+                        <div class="species-card bg-white/10 rounded-lg p-3 flex items-center justify-between transition-all cursor-pointer">
+                            <div class="flex items-center gap-3">
+                                <span class="text-2xl">🐦</span>
+                                <div>
+                                    <div class="font-semibold">Song Thrush</div>
+                                    <div class="text-xs text-gray-400">Turdus philomelos</div>
+                                </div>
+                            </div>
+                            <span class="text-xs bg-green-600 px-2 py-1 rounded">PRIMARY</span>
+                        </div>
+                        <div class="species-card bg-white/10 rounded-lg p-3 flex items-center justify-between transition-all cursor-pointer">
+                            <div class="flex items-center gap-3">
+                                <span class="text-2xl">🐤</span>
+                                <div>
+                                    <div class="font-semibold">Common Chaffinch</div>
+                                    <div class="text-xs text-gray-400">Fringilla coelebs</div>
+                                </div>
+                            </div>
+                            <span class="text-xs bg-green-600 px-2 py-1 rounded">PRIMARY</span>
+                        </div>
+                        <div class="species-card bg-white/10 rounded-lg p-3 flex items-center justify-between transition-all cursor-pointer">
+                            <div class="flex items-center gap-3">
+                                <span class="text-2xl">🦆</span>
+                                <div>
+                                    <div class="font-semibold">Quail</div>
+                                    <div class="text-xs text-gray-400">Coturnix coturnix</div>
+                                </div>
+                            </div>
+                            <span class="text-xs bg-amber-600 px-2 py-1 rounded">SECONDARY</span>
+                        </div>
+                        <div class="species-card bg-white/10 rounded-lg p-3 flex items-center justify-between transition-all cursor-pointer">
+                            <div class="flex items-center gap-3">
+                                <span class="text-2xl">🕊️</span>
+                                <div>
+                                    <div class="font-semibold">Blackcap</div>
+                                    <div class="text-xs text-gray-400">Sylvia atricapilla</div>
+                                </div>
+                            </div>
+                            <span class="text-xs bg-amber-600 px-2 py-1 rounded">SECONDARY</span>
+                        </div>
+                        <div class="species-card bg-white/10 rounded-lg p-3 flex items-center justify-between transition-all cursor-pointer">
+                            <div class="flex items-center gap-3">
+                                <span class="text-2xl">🐦‍⬛</span>
+                                <div>
+                                    <div class="font-semibold">Eurasian Skylark</div>
+                                    <div class="text-xs text-gray-400">Alauda arvensis</div>
+                                </div>
+                            </div>
+                            <span class="text-xs bg-amber-600 px-2 py-1 rounded">SECONDARY</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Date Selector -->
+                <div class="glass-card rounded-xl p-5">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-calendar-alt text-purple-400"></i>
+                        Forecast Date
+                    </h2>
+                    <input type="date" id="forecastDate" 
+                        class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-lg focus:outline-none focus:border-green-400">
+                    <button onclick="generateForecast()" id="generateBtn"
+                        class="w-full mt-4 bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-500 hover:to-emerald-400 py-3 rounded-lg font-semibold text-lg flex items-center justify-center gap-2 transition-all">
+                        <i class="fas fa-bolt"></i>
+                        GENERATE FORECAST
+                    </button>
+                </div>
+            </div>
+
+            <!-- Middle Column: Verdict & Scores -->
+            <div class="space-y-6">
+                <!-- Final Verdict Card -->
+                <div id="verdictCard" class="glass-card rounded-xl p-6 border-2 border-gray-700">
+                    <h2 class="orbitron text-2xl font-bold text-center mb-4">FINAL VERDICT</h2>
+                    <div id="verdictContent" class="text-center">
+                        <div class="text-gray-500 py-8">
+                            <i class="fas fa-cloud-sun text-4xl mb-3 block"></i>
+                            <p>Select location and date, then generate forecast</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Score Gauges -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-card rounded-xl p-5 text-center">
+                        <h3 class="text-sm text-gray-400 mb-2">INFLUX SCORE</h3>
+                        <div class="relative w-24 h-24 mx-auto mb-2">
+                            <div id="influxRing" class="score-ring w-full h-full rounded-full flex items-center justify-center" style="--ring-color: #22c55e; --score-percent: 0%;">
+                                <div class="bg-slate-900 w-20 h-20 rounded-full flex items-center justify-center">
+                                    <span id="influxScore" class="orbitron text-2xl font-bold">--</span>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-400">New arrivals potential</p>
+                    </div>
+                    <div class="glass-card rounded-xl p-5 text-center">
+                        <h3 class="text-sm text-gray-400 mb-2">LOCAL SCORE</h3>
+                        <div class="relative w-24 h-24 mx-auto mb-2">
+                            <div id="localRing" class="score-ring w-full h-full rounded-full flex items-center justify-center" style="--ring-color: #3b82f6; --score-percent: 0%;">
+                                <div class="bg-slate-900 w-20 h-20 rounded-full flex items-center justify-center">
+                                    <span id="localScore" class="orbitron text-2xl font-bold">--</span>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-400">Local activity level</p>
+                    </div>
+                </div>
+
+                <!-- Analysis Section -->
+                <div class="glass-card rounded-xl p-5">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-chart-line text-cyan-400"></i>
+                        Analysis
+                    </h2>
+                    <div id="analysisContent" class="space-y-4 text-gray-300">
+                        <p class="text-gray-500 text-center py-4">Awaiting forecast generation...</p>
+                    </div>
+                </div>
+
+                <!-- Tactical Advice -->
+                <div class="glass-card rounded-xl p-5">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-crosshairs text-red-400"></i>
+                        Tactical Advice
+                    </h2>
+                    <div id="tacticalContent" class="text-gray-300">
+                        <p class="text-gray-500 text-center py-4">Awaiting forecast generation...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Weather Data -->
+            <div class="space-y-6">
+                <!-- Tabs -->
+                <div class="flex rounded-lg overflow-hidden glass-card">
+                    <button onclick="switchTab('influx')" id="tabInflux" class="flex-1 py-3 px-4 text-sm font-semibold tab-active">
+                        <i class="fas fa-plane-arrival mr-2"></i>INFLUX DATA
+                    </button>
+                    <button onclick="switchTab('local')" id="tabLocal" class="flex-1 py-3 px-4 text-sm font-semibold bg-transparent hover:bg-white/10">
+                        <i class="fas fa-home mr-2"></i>LOCAL DATA
+                    </button>
+                </div>
+
+                <!-- Influx Data Panel -->
+                <div id="panelInflux" class="space-y-4">
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-wind text-blue-400"></i>
+                            Pre-Night Wind (Turkey/Syria)
+                        </h3>
+                        <div id="influxWind" class="flex items-center gap-4">
+                            <div class="text-center">
+                                <div class="w-20 h-20 bg-white/10 rounded-full flex items-center justify-center mb-2">
+                                    <i id="influxWindArrow" class="fas fa-location-arrow text-3xl text-blue-400 wind-arrow"></i>
+                                </div>
+                                <span id="influxWindDir" class="text-sm text-gray-400">--</span>
+                            </div>
+                            <div class="flex-1">
+                                <div class="text-3xl font-bold"><span id="influxWindSpeed">--</span> <span class="text-lg text-gray-400">km/h</span></div>
+                                <div class="text-sm text-gray-400">20:00-02:00 local</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-tachometer-alt text-green-400"></i>
+                            Pressure Dynamics
+                        </h3>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div class="text-2xl font-bold"><span id="influxPressure">--</span></div>
+                                <div class="text-xs text-gray-400">hPa at Dawn</div>
+                            </div>
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div id="influxPressureTrend" class="text-2xl font-bold">--</div>
+                                <div class="text-xs text-gray-400">12hr Trend</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-snowflake text-cyan-400"></i>
+                            Freezing Level
+                        </h3>
+                        <div class="flex items-center gap-4">
+                            <div class="text-3xl font-bold"><span id="freezingLevel">--</span> <span class="text-lg text-gray-400">m ASL</span></div>
+                            <div id="freezingIcon" class="text-3xl">🏔️</div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-cloud-rain text-purple-400"></i>
+                            Trigger Events (48hr)
+                        </h3>
+                        <div id="triggerEvents" class="text-gray-300">
+                            <p class="text-gray-500">Loading trigger data...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Local Data Panel (Hidden by default) -->
+                <div id="panelLocal" class="space-y-4 hidden">
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-thermometer-half text-orange-400"></i>
+                            Dawn Microclimate
+                        </h3>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div class="text-2xl font-bold"><span id="localTemp">--</span>°C</div>
+                                <div class="text-xs text-gray-400">Actual</div>
+                            </div>
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div class="text-2xl font-bold"><span id="localFeelsLike">--</span>°C</div>
+                                <div class="text-xs text-gray-400">Feels Like</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-wind text-blue-400"></i>
+                            Local Wind
+                        </h3>
+                        <div id="localWind" class="flex items-center gap-4">
+                            <div class="text-center">
+                                <div class="w-20 h-20 bg-white/10 rounded-full flex items-center justify-center mb-2">
+                                    <i id="localWindArrow" class="fas fa-location-arrow text-3xl text-green-400 wind-arrow"></i>
+                                </div>
+                                <span id="localWindDir" class="text-sm text-gray-400">--</span>
+                            </div>
+                            <div class="flex-1">
+                                <div class="text-3xl font-bold"><span id="localWindSpeed">--</span> <span class="text-lg text-gray-400">km/h</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-tachometer-alt text-green-400"></i>
+                            Local Pressure
+                        </h3>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div class="text-2xl font-bold"><span id="localPressure">--</span></div>
+                                <div class="text-xs text-gray-400">hPa</div>
+                            </div>
+                            <div class="bg-white/10 rounded-lg p-3 text-center">
+                                <div id="localPressureTrend" class="text-2xl font-bold">--</div>
+                                <div class="text-xs text-gray-400">Trend</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-5">
+                        <h3 class="font-semibold mb-3 flex items-center gap-2">
+                            <i class="fas fa-cloud text-gray-400"></i>
+                            Conditions
+                        </h3>
+                        <div id="localConditions" class="flex items-center gap-4">
+                            <div class="text-4xl" id="conditionIcon">☀️</div>
+                            <div class="text-lg" id="conditionText">--</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- History Log -->
+                <div class="glass-card rounded-xl p-5">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-history text-amber-400"></i>
+                        Forecast History
+                    </h2>
+                    <div id="historyLog" class="space-y-2 max-h-40 overflow-y-auto">
+                        <p class="text-gray-500 text-sm">No forecasts logged yet</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Species Alerts -->
+        <div id="speciesAlerts" class="mt-6 hidden">
+            <div class="glass-card rounded-xl p-5">
+                <h2 class="text-xl font-semibold mb-4 flex items-center gap-2">
+                    <i class="fas fa-bell text-yellow-400"></i>
+                    Species-Specific Alerts
+                </h2>
+                <div id="alertsContent" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 hidden">
+        <div class="text-center">
+            <div class="loading-spinner w-16 h-16 rounded-full mx-auto mb-4"></div>
+            <p class="text-lg">Analyzing migration patterns...</p>
+        </div>
+    </div>
+
+    <!-- Offline Indicator -->
+    <div id="offlineIndicator" class="fixed bottom-4 left-4 bg-red-600 text-white px-4 py-2 rounded-full text-sm hidden z-50">
+        <i class="fas fa-wifi-slash mr-2"></i>Offline Mode
+    </div>
+
+    <script>
+        // Configuration
+        const LAUNCH_ZONE = { lat: 36.2, lng: 36.15, name: 'Antakya/Idlib Corridor' }; // Turkey/Syria border
+        const BEIRUT = { lat: 33.89, lng: 35.50, name: 'Beirut' };
+        
+        // State
+        let map, marker;
+        let currentLocation = { lat: 33.89, lng: 35.50 }; // Default: Beirut
+        let savedLocations = JSON.parse(localStorage.getItem('huntingLocations') || '[]');
+        let forecastHistory = JSON.parse(localStorage.getItem('forecastHistory') || '[]');
+        
+        // PWA Install
+        let deferredPrompt;
+        
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            // Show install UI
+            document.getElementById('installBanner').classList.remove('hidden');
+            document.getElementById('installBtn').classList.remove('hidden');
+        });
+
+        function installPWA() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        console.log('User accepted install');
+                    }
+                    deferredPrompt = null;
+                    document.getElementById('installBanner').classList.add('hidden');
+                    document.getElementById('installBtn').classList.add('hidden');
+                });
+            }
+        }
+
+        function dismissInstall() {
+            document.getElementById('installBanner').classList.add('hidden');
+            sessionStorage.setItem('installDismissed', 'true');
+        }
+
+        // Register Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js')
+                    .then(reg => console.log('SW registered:', reg.scope))
+                    .catch(err => console.log('SW registration failed:', err));
+            });
+        }
+
+        // Online/Offline detection
+        window.addEventListener('online', () => {
+            document.getElementById('offlineIndicator').classList.add('hidden');
+        });
+        window.addEventListener('offline', () => {
+            document.getElementById('offlineIndicator').classList.remove('hidden');
+        });
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            renderSavedLocations();
+            renderHistory();
+            setDefaultDate();
+            
+            // Check if install was dismissed
+            if (sessionStorage.getItem('installDismissed')) {
+                document.getElementById('installBanner').classList.add('hidden');
+            }
+        });
+
+        function initMap() {
+            map = L.map('map').setView([currentLocation.lat, currentLocation.lng], 8);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap'
+            }).addTo(map);
+            
+            marker = L.marker([currentLocation.lat, currentLocation.lng], { draggable: true }).addTo(map);
+            
+            marker.on('dragend', (e) => {
+                const pos = e.target.getLatLng();
+                currentLocation = { lat: pos.lat, lng: pos.lng };
+                updateCoordsDisplay();
+            });
+            
+            map.on('click', (e) => {
+                currentLocation = { lat: e.latlng.lat, lng: e.latlng.lng };
+                marker.setLatLng(e.latlng);
+                updateCoordsDisplay();
+            });
+            
+            updateCoordsDisplay();
+        }
+
+        function updateCoordsDisplay() {
+            document.getElementById('currentCoords').textContent = 
+                `Lat: ${currentLocation.lat.toFixed(4)}, Lng: ${currentLocation.lng.toFixed(4)}`;
+        }
+
+        function detectLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        currentLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                        map.setView([currentLocation.lat, currentLocation.lng], 10);
+                        marker.setLatLng([currentLocation.lat, currentLocation.lng]);
+                        updateCoordsDisplay();
+                    },
+                    (err) => alert('Location access denied. Please enable GPS.')
+                );
+            } else {
+                alert('Geolocation not supported by browser');
+            }
+        }
+
+        function saveCurrentLocation() {
+            const name = document.getElementById('locationName').value.trim();
+            if (!name) {
+                alert('Please enter a location name');
+                return;
+            }
+            savedLocations.push({ ...currentLocation, name });
+            localStorage.setItem('huntingLocations', JSON.stringify(savedLocations));
+            renderSavedLocations();
+            document.getElementById('locationName').value = '';
+        }
+
+        function renderSavedLocations() {
+            const container = document.getElementById('savedLocations');
+            container.innerHTML = savedLocations.map((loc, i) => `
+                <button onclick="loadLocation(${i})" class="bg-blue-600/50 hover:bg-blue-500 px-3 py-1 rounded-full text-xs flex items-center gap-2">
+                    <i class="fas fa-map-pin"></i>${loc.name}
+                    <span onclick="event.stopPropagation(); deleteLocation(${i})" class="hover:text-red-400">×</span>
+                </button>
+            `).join('');
+        }
+
+        function loadLocation(index) {
+            const loc = savedLocations[index];
+            currentLocation = { lat: loc.lat, lng: loc.lng };
+            map.setView([loc.lat, loc.lng], 10);
+            marker.setLatLng([loc.lat, loc.lng]);
+            updateCoordsDisplay();
+        }
+
+        function deleteLocation(index) {
+            savedLocations.splice(index, 1);
+            localStorage.setItem('huntingLocations', JSON.stringify(savedLocations));
+            renderSavedLocations();
+        }
+
+        function setDefaultDate() {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            document.getElementById('forecastDate').value = tomorrow.toISOString().split('T')[0];
+        }
+
+        function switchTab(tab) {
+            document.getElementById('tabInflux').classList.toggle('tab-active', tab === 'influx');
+            document.getElementById('tabLocal').classList.toggle('tab-active', tab === 'local');
+            document.getElementById('tabInflux').classList.toggle('bg-transparent', tab !== 'influx');
+            document.getElementById('tabLocal').classList.toggle('bg-transparent', tab !== 'local');
+            document.getElementById('panelInflux').classList.toggle('hidden', tab !== 'influx');
+            document.getElementById('panelLocal').classList.toggle('hidden', tab !== 'local');
+        }
+
+        async function fetchWeatherData(lat, lng, date) {
+            const baseUrl = 'https://api.open-meteo.com/v1/forecast';
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lng,
+                hourly: 'temperature_2m,apparent_temperature,precipitation,pressure_msl,windspeed_10m,winddirection_10m,weathercode,freezinglevel_height',
+                daily: 'precipitation_sum,temperature_2m_max,temperature_2m_min',
+                timezone: 'auto',
+                start_date: date,
+                end_date: date
+            });
+            
+            // Also fetch past 2 days for trigger events
+            const pastDate = new Date(date);
+            pastDate.setDate(pastDate.getDate() - 2);
+            const pastParams = new URLSearchParams({
+                latitude: lat,
+                longitude: lng,
+                daily: 'precipitation_sum,temperature_2m_min',
+                timezone: 'auto',
+                start_date: pastDate.toISOString().split('T')[0],
+                end_date: date
+            });
+
+            const [current, past] = await Promise.all([
+                fetch(`${baseUrl}?${params}`).then(r => r.json()),
+                fetch(`${baseUrl}?${pastParams}`).then(r => r.json())
+            ]);
+
+            return { current, past };
+        }
+
+        function getWindDirection(degrees) {
+            const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            return dirs[Math.round(degrees / 22.5) % 16];
+        }
+
+        function isNWWind(degrees) {
+            return degrees >= 270 && degrees <= 360 || degrees >= 0 && degrees <= 30;
+        }
+
+        function calculateInfluxScore(windDir, windSpeed, pressureTrend, freezingLevel) {
+            let score = 3; // Base score
+            
+            // Wind vector analysis (300-330° is ideal NW)
+            if (windDir >= 300 && windDir <= 330) {
+                if (windSpeed >= 15 && windSpeed <= 35) score = 10;
+                else if (windSpeed >= 5 && windSpeed <= 15) score = 7;
+                else score = 5;
+            } else if (windDir >= 270 && windDir <= 360 || windDir <= 30) {
+                score = 5;
+            } else if (windDir >= 45 && windDir <= 180) {
+                score = 1; // Headwind
+            }
+            
+            // Pressure bonus
+            if (pressureTrend >= 3 && pressureTrend <= 6) score = Math.min(10, score + 2);
+            else if (pressureTrend > 0) score = Math.min(10, score + 1);
+            
+            // Freezing level penalty
+            if (freezingLevel < 2000) score = Math.min(10, score + 1);
+            else if (freezingLevel > 2500) score = Math.max(1, score - 2);
+            
+            return Math.min(10, Math.max(1, score));
+        }
+
+        function calculateLocalScore(temp, windDir, windSpeed, pressureTrend) {
+            let score = 4; // Base score
+            
+            // Temperature analysis
+            if (temp >= 2 && temp <= 8) score = 8;
+            else if (temp >= 9 && temp <= 12) score = 6;
+            else if (temp >= 13 && temp <= 16) score = 4;
+            else score = 2;
+            
+            // Wind bonus for NW
+            if (windDir >= 300 && windDir <= 330 && windSpeed >= 5 && windSpeed <= 15) {
+                score = Math.min(10, score + 2);
+            }
+            
+            // Pressure trend
+            if (pressureTrend > 0) score = Math.min(10, score + 1);
+            else if (pressureTrend < -4) score = Math.max(1, score - 1);
+            
+            return Math.min(10, Math.max(1, score));
+        }
+
+        function getWeatherIcon(code) {
+            const icons = {
+                0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️',
+                45: '🌫️', 48: '🌫️',
+                51: '🌧️', 53: '🌧️', 55: '🌧️',
+                61: '🌧️', 63: '🌧️', 65: '🌧️',
+                71: '🌨️', 73: '🌨️', 75: '🌨️',
+                80: '🌦️', 81: '🌦️', 82: '🌦️',
+                95: '⛈️', 96: '⛈️', 99: '⛈️'
+            };
+            return icons[code] || '🌤️';
+        }
+
+        function getWeatherText(code) {
+            const texts = {
+                0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+                45: 'Fog', 48: 'Depositing rime fog',
+                51: 'Light drizzle', 53: 'Moderate drizzle', 55: 'Dense drizzle',
+                61: 'Slight rain', 63: 'Moderate rain', 65: 'Heavy rain',
+                71: 'Slight snow', 73: 'Moderate snow', 75: 'Heavy snow',
+                80: 'Slight showers', 81: 'Moderate showers', 82: 'Violent showers',
+                95: 'Thunderstorm', 96: 'Thunderstorm with hail', 99: 'Severe thunderstorm'
+            };
+            return texts[code] || 'Unknown';
+        }
+
+        async function generateForecast() {
+            const date = document.getElementById('forecastDate').value;
+            if (!date) {
+                alert('Please select a forecast date');
+                return;
+            }
+
+            document.getElementById('loadingOverlay').classList.remove('hidden');
+
+            try {
+                // Fetch weather for both launch zone and local
+                const [launchData, localData, beirutData] = await Promise.all([
+                    fetchWeatherData(LAUNCH_ZONE.lat, LAUNCH_ZONE.lng, date),
+                    fetchWeatherData(currentLocation.lat, currentLocation.lng, date),
+                    fetchWeatherData(BEIRUT.lat, BEIRUT.lng, date)
+                ]);
+
+                // Process influx data (night before: indices 20-24 from previous logic, using 0-6 for dawn)
+                const launchHourly = launchData.current.hourly;
+                const nightIndices = [0, 1, 2, 3, 4, 5]; // Early morning hours for approximation
+                const avgInfluxWindSpeed = nightIndices.reduce((sum, i) => sum + (launchHourly.windspeed_10m[i] || 0), 0) / nightIndices.length;
+                const avgInfluxWindDir = nightIndices.reduce((sum, i) => sum + (launchHourly.winddirection_10m[i] || 0), 0) / nightIndices.length;
+                const freezingLevel = launchHourly.freezinglevel_height?.[6] || 2500;
+
+                // Beirut pressure at dawn
+                const beirutHourly = beirutData.current.hourly;
+                const dawnPressure = beirutHourly.pressure_msl?.[6] || 1013;
+                const noonPressure = beirutHourly.pressure_msl?.[12] || 1013;
+                const pressureTrend = noonPressure - dawnPressure;
+
+                // Trigger events from past data
+                const pastPrecip = launchData.past.daily?.precipitation_sum || [0, 0, 0];
+                const recentPrecip = pastPrecip.slice(0, 2).reduce((a, b) => a + b, 0);
+                const coldFront = launchData.past.daily?.temperature_2m_min?.[0] < launchData.past.daily?.temperature_2m_min?.[1];
+
+                // Local data at dawn (6 AM)
+                const localHourly = localData.current.hourly;
+                const localTemp = localHourly.temperature_2m?.[6] || 10;
+                const localFeelsLike = localHourly.apparent_temperature?.[6] || 10;
+                const localWindSpeed = localHourly.windspeed_10m?.[6] || 5;
+                const localWindDir = localHourly.winddirection_10m?.[6] || 0;
+                const localPressure = localHourly.pressure_msl?.[6] || 1013;
+                const localPressureNoon = localHourly.pressure_msl?.[12] || 1013;
+                const localPressureTrend = localPressureNoon - localPressure;
+                const weatherCode = localHourly.weathercode?.[6] || 0;
+
+                // Calculate scores
+                const influxScore = calculateInfluxScore(avgInfluxWindDir, avgInfluxWindSpeed, pressureTrend, freezingLevel);
+                const localScore = calculateLocalScore(localTemp, localWindDir, localWindSpeed, localPressureTrend);
+                const finalScore = (influxScore * 0.6) + (localScore * 0.4);
+
+                // Update UI - Influx Panel
+                document.getElementById('influxWindSpeed').textContent = avgInfluxWindSpeed.toFixed(0);
+                document.getElementById('influxWindDir').textContent = `${getWindDirection(avgInfluxWindDir)} (${avgInfluxWindDir.toFixed(0)}°)`;
+                document.getElementById('influxWindArrow').style.transform = `rotate(${avgInfluxWindDir + 180}deg)`;
+                document.getElementById('influxPressure').textContent = dawnPressure.toFixed(0);
+                document.getElementById('influxPressureTrend').innerHTML = pressureTrend >= 0 
+                    ? `<span class="text-green-400">+${pressureTrend.toFixed(1)}</span>` 
+                    : `<span class="text-red-400">${pressureTrend.toFixed(1)}</span>`;
+                document.getElementById('freezingLevel').textContent = freezingLevel.toFixed(0);
+                document.getElementById('freezingIcon').textContent = freezingLevel < 2000 ? '❄️' : '🏔️';
+
+                // Trigger events
+                let triggerHTML = '<ul class="list-disc list-inside space-y-1">';
+                if (recentPrecip > 5) triggerHTML += `<li class="text-blue-400">Precipitation detected: ${recentPrecip.toFixed(1)}mm</li>`;
+                if (coldFront) triggerHTML += '<li class="text-cyan-400">Cold front passage detected</li>';
+                if (recentPrecip <= 5 && !coldFront) triggerHTML += '<li class="text-gray-400">No significant trigger events</li>';
+                triggerHTML += '</ul>';
+                document.getElementById('triggerEvents').innerHTML = triggerHTML;
+
+                // Update UI - Local Panel
+                document.getElementById('localTemp').textContent = localTemp.toFixed(1);
+                document.getElementById('localFeelsLike').textContent = localFeelsLike.toFixed(1);
+                document.getElementById('localWindSpeed').textContent = localWindSpeed.toFixed(0);
+                document.getElementById('localWindDir').textContent = `${getWindDirection(localWindDir)} (${localWindDir.toFixed(0)}°)`;
+                document.getElementById('localWindArrow').style.transform = `rotate(${localWindDir + 180}deg)`;
+                document.getElementById('localPressure').textContent = localPressure.toFixed(0);
+                document.getElementById('localPressureTrend').innerHTML = localPressureTrend >= 0 
+                    ? `<span class="text-green-400">+${localPressureTrend.toFixed(1)}</span>` 
+                    : `<span class="text-red-400">${localPressureTrend.toFixed(1)}</span>`;
+                document.getElementById('conditionIcon').textContent = getWeatherIcon(weatherCode);
+                document.getElementById('conditionText').textContent = getWeatherText(weatherCode);
+
+                // Update score gauges
+                document.getElementById('influxScore').textContent = influxScore.toFixed(1);
+                document.getElementById('influxRing').style.setProperty('--score-percent', `${influxScore * 10}%`);
+                document.getElementById('influxRing').style.setProperty('--ring-color', influxScore >= 7 ? '#22c55e' : influxScore >= 5 ? '#fbbf24' : '#ef4444');
+
+                document.getElementById('localScore').textContent = localScore.toFixed(1);
+                document.getElementById('localRing').style.setProperty('--score-percent', `${localScore * 10}%`);
+                document.getElementById('localRing').style.setProperty('--ring-color', localScore >= 7 ? '#3b82f6' : localScore >= 5 ? '#fbbf24' : '#ef4444');
+
+                // Generate verdict
+                let seriousVerdict, casualVerdict, verdictClass;
+                if (finalScore >= 8.0) {
+                    seriousVerdict = 'GO';
+                    casualVerdict = 'GO';
+                    verdictClass = 'text-green-400 glow-green';
+                } else if (finalScore >= 6.0) {
+                    seriousVerdict = 'CAUTIOUS GO';
+                    casualVerdict = 'GO';
+                    verdictClass = 'text-amber-400 glow-amber';
+                } else {
+                    seriousVerdict = 'NO-GO';
+                    casualVerdict = 'NO-GO';
+                    verdictClass = 'text-red-400 glow-red';
+                }
+
+                // Special scenarios
+                let specialNote = '';
+                if (localWindDir >= 135 && localWindDir <= 180 && localPressureTrend < -4) {
+                    specialNote = '⚡ Pre-storm feeding frenzy likely!';
+                    if (finalScore < 6) {
+                        casualVerdict = 'CAUTIOUS GO';
+                        verdictClass = 'text-amber-400 glow-amber';
+                    }
+                }
+                if (avgInfluxWindDir >= 300 && avgInfluxWindDir <= 330 && recentPrecip > 5) {
+                    specialNote += ' 🦅 Potential new arrivals detected!';
+                }
+                if (localWindSpeed < 10 && weatherCode >= 45 && weatherCode <= 48) {
+                    specialNote += ' 🌊 Fallout conditions - coastal headlands recommended';
+                }
+
+                const verdictHTML = `
+                    <div class="space-y-4">
+                        <div class="orbitron text-5xl font-bold ${verdictClass}">${finalScore.toFixed(1)}</div>
+                        <div class="grid grid-cols-2 gap-4 text-left">
+                            <div class="bg-white/10 rounded-lg p-3">
+                                <div class="text-xs text-gray-400 mb-1">Serious Harvest</div>
+                                <div class="font-bold ${seriousVerdict === 'GO' ? 'text-green-400' : seriousVerdict === 'CAUTIOUS GO' ? 'text-amber-400' : 'text-red-400'}">${seriousVerdict}</div>
+                            </div>
+                            <div class="bg-white/10 rounded-lg p-3">
+                                <div class="text-xs text-gray-400 mb-1">Casual Outing</div>
+                                <div class="font-bold ${casualVerdict === 'GO' ? 'text-green-400' : casualVerdict === 'CAUTIOUS GO' ? 'text-amber-400' : 'text-red-400'}">${casualVerdict}</div>
+                            </div>
+                        </div>
+                        ${specialNote ? `<div class="bg-yellow-500/20 border border-yellow-500/50 rounded-lg p-3 text-sm">${specialNote}</div>` : ''}
+                    </div>
+                `;
+                document.getElementById('verdictContent').innerHTML = verdictHTML;
+                document.getElementById('verdictCard').className = `glass-card rounded-xl p-6 border-2 ${finalScore >= 8 ? 'border-green-500 pulse-border' : finalScore >= 6 ? 'border-amber-500' : 'border-red-500'}`;
+
+                // Analysis
+                const analysisHTML = `
+                    <div class="space-y-3">
+                        <div>
+                            <h4 class="font-semibold text-cyan-400 mb-1">Influx Status</h4>
+                            <p>Wind from ${getWindDirection(avgInfluxWindDir)} (${avgInfluxWindDir.toFixed(0)}°) at ${avgInfluxWindSpeed.toFixed(0)} km/h in the launch corridor. 
+                            ${influxScore >= 7 ? 'Strong tailwind conditions favor significant migration tonight.' : influxScore >= 4 ? 'Moderate migration conditions with some movement expected.' : 'Headwind pattern blocks most migratory activity.'}</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-green-400 mb-1">Local Forecast</h4>
+                            <p>Dawn temperature of ${localTemp.toFixed(1)}°C ${localTemp < 8 ? 'creates high feeding urgency' : localTemp < 13 ? 'provides moderate activity levels' : 'suppresses movement patterns'}. 
+                            ${localWindSpeed < 15 && localWindDir >= 270 ? 'NW breeze enhances local bird activity.' : 'Wind conditions may affect hunting visibility.'}</p>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('analysisContent').innerHTML = analysisHTML;
+
+                // Tactical advice
+                const peakTime = localTemp < 10 ? '06:30-09:00' : '06:00-08:30';
+                const location = currentLocation.lat > 34 ? 'mountain ridges' : currentLocation.lat > 33.5 ? 'mid-elevation zones' : 'coastal headlands';
+                const speciesFocus = influxScore >= 7 ? 'Song Thrush (new arrivals expected)' : 'Chaffinch and resident populations';
+                
+                const tacticalHTML = `
+                    <div class="space-y-2">
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-clock text-green-400"></i>
+                            <span><strong>Peak Activity:</strong> ${peakTime}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-map-marker-alt text-blue-400"></i>
+                            <span><strong>Recommended:</strong> ${location}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-feather-alt text-amber-400"></i>
+                            <span><strong>Species Focus:</strong> ${speciesFocus}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-compass text-purple-400"></i>
+                            <span><strong>Position:</strong> Face ${localWindDir > 180 ? 'downwind' : 'into wind'} for best concealment</span>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('tacticalContent').innerHTML = tacticalHTML;
+
+                // Species alerts
+                generateSpeciesAlerts(influxScore, localScore, localTemp, avgInfluxWindDir);
+
+                // Save to history
+                const historyEntry = {
+                    date,
+                    location: `${currentLocation.lat.toFixed(2)}, ${currentLocation.lng.toFixed(2)}`,
+                    score: finalScore.toFixed(1),
+                    verdict: seriousVerdict,
+                    timestamp: new Date().toISOString()
+                };
+                forecastHistory.unshift(historyEntry);
+                forecastHistory = forecastHistory.slice(0, 20); // Keep last 20
+                localStorage.setItem('forecastHistory', JSON.stringify(forecastHistory));
+                renderHistory();
+
+            } catch (error) {
+                console.error('Forecast error:', error);
+                alert('Failed to fetch weather data. Please try again.');
+            } finally {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+            }
+        }
+
+        function generateSpeciesAlerts(influxScore, localScore, temp, windDir) {
+            const alerts = [];
+            const month = new Date().getMonth() + 1;
+
+            // Song Thrush
+            if (influxScore >= 7 && (month >= 10 && month <= 12)) {
+                alerts.push({ species: 'Song Thrush', icon: '🐦', status: 'HIGH', message: 'Cold-front migration active', color: 'green' });
+            } else if (influxScore >= 5) {
+                alerts.push({ species: 'Song Thrush', icon: '🐦', status: 'MODERATE', message: 'Some movement expected', color: 'amber' });
+            } else {
+                alerts.push({ species: 'Song Thrush', icon: '🐦', status: 'LOW', message: 'Limited migration', color: 'red' });
+            }
+
+            // Chaffinch (broad-front migrant)
+            if (localScore >= 6) {
+                alerts.push({ species: 'Chaffinch', icon: '🐤', status: 'HIGH', message: 'Broad-front activity expected', color: 'green' });
+            } else {
+                alerts.push({ species: 'Chaffinch', icon: '🐤', status: 'MODERATE', message: 'Normal activity levels', color: 'amber' });
+            }
+
+            // Quail (early season)
+            if (month >= 9 && month <= 10) {
+                alerts.push({ species: 'Quail', icon: '🦆', status: 'PEAK', message: 'Peak season active', color: 'green' });
+            } else {
+                alerts.push({ species: 'Quail', icon: '🦆', status: 'OFF-SEASON', message: 'Not in peak migration', color: 'gray' });
+            }
+
+            // Blackcap
+            if (temp < 12 && windDir >= 270) {
+                alerts.push({ species: 'Blackcap', icon: '🕊️', status: 'ACTIVE', message: 'Good foraging conditions', color: 'green' });
+            } else {
+                alerts.push({ species: 'Blackcap', icon: '🕊️', status: 'MODERATE', message: 'Standard activity', color: 'amber' });
+            }
+
+            // Eurasian Skylark
+            if (influxScore >= 6 && temp < 10) {
+                alerts.push({ species: 'Skylark', icon: '🐦‍⬛', status: 'HIGH', message: 'Cold weather movement', color: 'green' });
+            } else if (localScore >= 5) {
+                alerts.push({ species: 'Skylark', icon: '🐦‍⬛', status: 'MODERATE', message: 'Open field activity', color: 'amber' });
+            } else {
+                alerts.push({ species: 'Skylark', icon: '🐦‍⬛', status: 'LOW', message: 'Limited activity', color: 'red' });
+            }
+
+            const alertsHTML = alerts.map(a => `
+                <div class="bg-white/10 rounded-lg p-4">
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="text-2xl">${a.icon}</span>
+                        <span class="font-semibold">${a.species}</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs px-2 py-1 rounded ${a.color === 'green' ? 'bg-green-600' : a.color === 'amber' ? 'bg-amber-600' : a.color === 'red' ? 'bg-red-600' : 'bg-gray-600'}">${a.status}</span>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-2">${a.message}</p>
+                </div>
+            `).join('');
+
+            document.getElementById('alertsContent').innerHTML = alertsHTML;
+            document.getElementById('speciesAlerts').classList.remove('hidden');
+        }
+
+        function renderHistory() {
+            const container = document.getElementById('historyLog');
+            if (forecastHistory.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 text-sm">No forecasts logged yet</p>';
+                return;
+            }
+            container.innerHTML = forecastHistory.slice(0, 5).map(h => `
+                <div class="flex items-center justify-between bg-white/5 rounded-lg p-2 text-sm">
+                    <div>
+                        <span class="text-gray-400">${h.date}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold ${h.verdict === 'GO' ? 'text-green-400' : h.verdict === 'CAUTIOUS GO' ? 'text-amber-400' : 'text-red-400'}">${h.score}</span>
+                        <span class="text-xs ${h.verdict === 'GO' ? 'text-green-400' : h.verdict === 'CAUTIOUS GO' ? 'text-amber-400' : 'text-red-400'}">${h.verdict}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
